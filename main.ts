@@ -1,25 +1,31 @@
-// Twin Atlas hand-in (Node 22, standard library only).
+// Handing Twin Atlas in. Node 22 runs this file as-is; it uses only
+// the standard library plus the vendored make.fun dossier builder.
 //
-// The game is the static site in game/. This program copies game/ and
-// screenshots/ from beside itself into the output directory and writes
-// dossier.json there with the vendored make.fun library — the summary
-// the judge reads. Paths come from this file's location, never from the
-// working directory, and the output directory is never deleted.
+// What it does, in order:
+//   1. copies the playable static game (game/) into the output folder
+//   2. copies the four screenshots beside it
+//   3. builds dossier.json there, refusing loudly if a cap is broken
 //
-// Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Every path is resolved from this file's own location, so the
+// working directory the grader starts in does not matter. The output
+// folder comes from MAKEFUN_OUTPUT_DIR, defaulting to /output, and
+// is created when missing but never deleted.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
+import {
+  buildDossier,
+  DossierError,
+  type DossierCaps,
+} from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const root = dirname(fileURLToPath(import.meta.url));
+const destination = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// The scorer's caps, checked here so a refusal is loud and local rather
-// than silent after submission.
-const caps: DossierCaps = {
+// The scorer's ceilings, checked locally so a refusal is loud here
+// instead of silent after submission.
+const ceilings: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -27,21 +33,26 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+function copyInto(sourceName: string): void {
+  const from = join(root, sourceName);
+  if (!existsSync(from)) return;
+  cpSync(from, join(destination, sourceName), { recursive: true });
 }
 
+mkdirSync(destination, { recursive: true });
+copyInto('game');
+mkdirSync(join(destination, 'screenshots'), { recursive: true });
+copyInto('screenshots');
+
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  const dossier = buildDossier(destination, ceilings);
+  writeFileSync(join(destination, 'dossier.json'), dossier);
   console.log('dossier.json written: Twin Atlas is ready to hand in');
-} catch (err) {
-  if (err instanceof DossierError) {
-    console.error(`main.ts: no dossier.json written: ${err.message}`);
+} catch (problem) {
+  if (problem instanceof DossierError) {
+    console.error(`main.ts: no dossier.json written: ${problem.message}`);
     process.exitCode = 1;
   } else {
-    throw err;
+    throw problem;
   }
 }
